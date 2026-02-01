@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Guía Ivoclar Pro - Visual</title>
+    <style>
+        :root { --ivoclar: #00549F; --bg: #f4f7f9; }
+        body { font-family: -apple-system, system-ui, sans-serif; background: var(--bg); margin: 0; padding: 10px; }
+        .app-container { max-width: 600px; margin: auto; background: white; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); overflow: hidden; }
+        
+        .header { background: var(--ivoclar); color: white; padding: 20px; text-align: center; }
+        .search-container { padding: 15px; border-bottom: 1px solid #eee; position: sticky; top: 0; background: white; z-index: 10; }
+        input { width: 100%; padding: 12px; border: 2px solid #ddd; border-radius: 10px; font-size: 16px; outline: none; box-sizing: border-box; }
+        input:focus { border-color: var(--ivoclar); }
+
+        table { width: 100%; border-collapse: collapse; }
+        th { background: #f8f9fa; padding: 10px; font-size: 10px; color: #888; text-transform: uppercase; text-align: center; }
+        td { padding: 12px 8px; border-bottom: 1px solid #f1f1f1; text-align: center; font-size: 14px; vertical-align: middle; }
+
+        /* Mini Diente en la tabla */
+        .mini-tooth { width: 24px; height: 30px; display: inline-block; filter: drop-shadow(0 2px 3px rgba(0,0,0,0.1)); }
+        
+        /* Etiquetas de Grupo */
+        .group-info { font-size: 10px; display: block; color: #777; font-weight: normal; margin-top: 2px; }
+        .group-cell { font-weight: bold; font-size: 16px; }
+
+        /* Resultado Enfocado */
+        .focus-mode { display: none; padding: 30px; text-align: center; animation: fadeIn 0.3s ease; }
+        #big-tooth { width: 120px; margin-bottom: 15px; }
+        .big-name { font-size: 32px; font-weight: bold; color: var(--ivoclar); margin: 10px 0; }
+        
+        tr.hidden { display: none; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+    <div class="header">
+        <h3 style="margin:0">SELECTOR DE COLOR PROFESIONAL</h3>
+    </div>
+
+    <div class="search-container">
+        <input type="text" id="search" placeholder="Busca un tono (ej: A3, 3M2, BL2)..." onkeyup="filterTable()">
+    </div>
+
+    <div id="focusView" class="focus-mode">
+        <svg id="big-tooth" viewBox="0 0 100 120">
+            <path id="focusPath" d="M20,40 Q20,10 50,10 Q80,10 80,40 Q80,80 50,110 Q20,80 20,40" fill="#eee" />
+        </svg>
+        <div class="big-name" id="focusName">A2</div>
+        <div id="focusDetails" style="line-height: 1.6; color: #555;"></div>
+        <button onclick="resetSearch()" style="margin-top:20px; padding:10px 20px; border:none; background:#eee; border-radius:8px; cursor:pointer">Ver tabla completa</button>
+    </div>
+
+    <div id="tableView">
+        <table>
+            <thead>
+                <tr>
+                    <th>Grupo</th>
+                    <th>Color</th>
+                    <th>VITA Class.</th>
+                    <th>3D Master</th>
+                    <th>Chromascop</th>
+                </tr>
+            </thead>
+            <tbody id="tableBody">
+                </tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    const data = [
+        {g:"A", desc:"Rojizo-Amarillento", v:"A1", m:"2M1", c:"01/110", hex:"#F4F1E0"},
+        {g:"A", desc:"Rojizo-Amarillento", v:"A2", m:"2M2", c:"1C/140", hex:"#EEE5C3"},
+        {g:"A", desc:"Rojizo-Amarillento", v:"A3", m:"3M2", c:"2B/210", hex:"#E6D6A7"},
+        {g:"A", desc:"Rojizo-Amarillento", v:"A3.5", m:"3R2.5", c:"1E/230", hex:"#D9C38F"},
+        {g:"A", desc:"Rojizo-Amarillento", v:"A4", m:"4M2", c:"3E/340", hex:"#C7AD76"},
+        {g:"B", desc:"Amarillento", v:"B1", m:"1M1", c:"—", hex:"#F5F3E8"},
+        {g:"B", desc:"Amarillento", v:"B2", m:"2L1.5", c:"2A/130", hex:"#F0E8C4"},
+        {g:"B", desc:"Amarillento", v:"B3", m:"3L2.5", c:"3A/310", hex:"#E8D8A0"},
+        {g:"B", desc:"Amarillento", v:"B4", m:"3M3", c:"5B/320", hex:"#D9C386"},
+        {g:"C", desc:"Grisáceo", v:"C1", m:"3M1", c:"1A/120", hex:"#EAE8DA"},
+        {g:"C", desc:"Grisáceo", v:"C2", m:"3L1.5", c:"4B/430", hex:"#DAD5B9"},
+        {g:"C", desc:"Grisáceo", v:"C3", m:"4L1.5", c:"60/510", hex:"#CDC5A6"},
+        {g:"C", desc:"Grisáceo", v:"C4", m:"5M1+5M2", c:"4C/520", hex:"#BDB490"},
+        {g:"D", desc:"Rojizo-Grisáceo", v:"D2", m:"3M1", c:"—", hex:"#E8E2D1"},
+        {g:"D", desc:"Rojizo-Grisáceo", v:"D3", m:"3M2", c:"4A/410", hex:"#D9D2B7"},
+        {g:"D", desc:"Rojizo-Grisáceo", v:"D4", m:"3L1.5", c:"6C/440", hex:"#C9C2A4"},
+        {g:"BL", desc:"Bleach", v:"BL1", m:"—", c:"BL1", hex:"#FFFFFF"},
+        {g:"BL", desc:"Bleach", v:"BL2", m:"OM1+OM2", c:"BL2", hex:"#FBFAF5"},
+        {g:"BL", desc:"Bleach", v:"BL3", m:"OM3", c:"BL3", hex:"#F7F5ED"},
+        {g:"BL", desc:"Bleach", v:"BL4", m:"1M1", c:"BL4", hex:"#F2EFE5"}
+    ];
+
+    const tbody = document.getElementById('tableBody');
+    data.forEach(item => {
+        tbody.innerHTML += `
+            <tr class="row-item" onclick="showFocus('${item.v}')">
+                <td class="group-cell">${item.g}<span class="group-info">${item.desc}</span></td>
+                <td>
+                    <svg class="mini-tooth" viewBox="0 0 100 120">
+                        <path d="M20,40 Q20,10 50,10 Q80,10 80,40 Q80,80 50,110 Q20,80 20,40" fill="${item.hex}" stroke="#ddd"/>
+                    </svg>
+                </td>
+                <td><b>${item.v}</b></td>
+                <td>${item.m}</td>
+                <td>${item.c}</td>
+            </tr>`;
+    });
+
+    function filterTable() {
+        const q = document.getElementById('search').value.toUpperCase().trim();
+        const tableView = document.getElementById('tableView');
+        const focusView = document.getElementById('focusView');
+
+        if (q === "") {
+            resetSearch();
+            return;
+        }
+
+        const exactMatch = data.find(i => i.v === q || i.m === q || i.c === q);
+        
+        if (exactMatch) {
+            showFocus(exactMatch.v);
+        } else {
+            tableView.style.display = 'block';
+            focusView.style.display = 'none';
+            document.querySelectorAll('.row-item').forEach(r => {
+                r.classList.toggle('hidden', !r.innerText.toUpperCase().includes(q));
+            });
+        }
+    }
+
+    function showFocus(vName) {
+        const item = data.find(i => i.v === vName);
+        document.getElementById('tableView').style.display = 'none';
+        document.getElementById('focusView').style.display = 'block';
+        document.getElementById('focusPath').setAttribute('fill', item.hex);
+        document.getElementById('focusName').innerText = item.v;
+        document.getElementById('focusDetails').innerHTML = `
+            Grupo: <b>${item.g} (${item.desc})</b><br>
+            VITA 3D Master: <b>${item.m}</b><br>
+            Chromascop: <b>${item.c}</b>
+        `;
+    }
+
+    function resetSearch() {
+        document.getElementById('search').value = "";
+        document.getElementById('tableView').style.display = 'block';
+        document.getElementById('focusView').style.display = 'none';
+        document.querySelectorAll('.row-item').forEach(r => r.classList.remove('hidden'));
+    }
+</script>
+</body>
+</html>
