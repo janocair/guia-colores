@@ -31,6 +31,30 @@
         .big-name { font-size: 32px; font-weight: bold; color: var(--ivoclar); margin: 10px 0; }
         
         tr.hidden { display: none; }
+
+        /* Juego */
+        .play-btn { margin-top: 12px; padding: 10px 22px; border: none; border-radius: 20px; background: white; color: var(--ivoclar); font-size: 14px; font-weight: bold; cursor: pointer; }
+        #gameView { display: none; padding: 20px; text-align: center; }
+        #gameView h2 { color: var(--ivoclar); margin: 5px 0 10px; }
+        #gameView p { color: #555; line-height: 1.5; margin: 8px 0; }
+        .mode-btn { display: block; width: 100%; margin: 12px 0; padding: 16px; border: 2px solid #ddd; border-radius: 14px; background: white; text-align: left; font-size: 14px; color: #555; cursor: pointer; line-height: 1.4; }
+        .mode-btn b { display: block; font-size: 18px; color: var(--ivoclar); }
+        .game-bar { display: flex; justify-content: space-between; font-weight: bold; color: #444; font-size: 15px; }
+        .timer { height: 8px; background: #e6eaed; border-radius: 4px; margin: 12px 0; overflow: hidden; }
+        #timerFill { height: 100%; width: 100%; background: var(--ivoclar); }
+        /* Fondo gris neutro: evita que el entorno altere la percepción del tono */
+        .stage { background: #8c8c8c; border-radius: 14px; padding: 14px; color: white; }
+        .stage svg { width: 90px; height: 108px; display: block; margin: auto; }
+        .options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+        .opt { border: 4px solid transparent; border-radius: 14px; padding: 10px; background: #8c8c8c; color: white; font-size: 18px; font-weight: bold; cursor: pointer; min-height: 64px; }
+        .opt svg { width: 65px; height: 78px; display: block; margin: 0 auto 4px; }
+        .opt.text { background: #eef3f8; color: #333; }
+        .opt.ok { border-color: #1f9d55; }
+        .opt.bad { border-color: #d64545; }
+        #feedback { min-height: 48px; margin-top: 12px; color: #444; line-height: 1.5; }
+        .main-btn, .soft-btn { padding: 12px 24px; border: none; border-radius: 10px; font-size: 15px; cursor: pointer; margin: 6px 4px; }
+        .main-btn { background: var(--ivoclar); color: white; font-weight: bold; }
+        .soft-btn { background: #eee; color: #333; }
         @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
     </style>
 </head>
@@ -39,9 +63,10 @@
 <div class="app-container">
     <div class="header">
         <h3 style="margin:0">SELECTOR DE COLOR PROFESIONAL</h3>
+        <button class="play-btn" id="playBtn" onclick="toggleGame()">🎯 Entrena tu ojo</button>
     </div>
 
-    <div class="search-container">
+    <div class="search-container" id="searchBox">
         <input type="text" id="search" placeholder="Busca un tono (ej: A3, 3M2, BL2)..." onkeyup="filterTable()">
     </div>
 
@@ -53,6 +78,8 @@
         <div id="focusDetails" style="line-height: 1.6; color: #555;"></div>
         <button onclick="resetSearch()" style="margin-top:20px; padding:10px 20px; border:none; background:#eee; border-radius:8px; cursor:pointer">Ver tabla completa</button>
     </div>
+
+    <div id="gameView"></div>
 
     <div id="tableView">
         <table>
@@ -152,6 +179,149 @@
         document.getElementById('tableView').style.display = 'block';
         document.getElementById('focusView').style.display = 'none';
         document.querySelectorAll('.row-item').forEach(r => r.classList.remove('hidden'));
+    }
+
+    /* ---------- Juego ---------- */
+    const LIVES = 3, HITS_PER_LEVEL = 4, MEMORY_LEVEL = 3;
+    const gameView = document.getElementById('gameView');
+    let game = null, tick = null, nextTimer = null;
+
+    const shuffle = a => {
+        a = [...a];
+        for (let i = a.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [a[i], a[j]] = [a[j], a[i]];
+        }
+        return a;
+    };
+    const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+    const distance = (a, b) => {
+        const x = rgb(a.hex), y = rgb(b.hex);
+        return Math.hypot(...x.map((n, i) => n - y[i]));
+    };
+    const tooth = hex => `<svg viewBox="0 0 100 120" aria-hidden="true"><path d="M20,40 Q20,10 50,10 Q80,10 80,40 Q80,80 50,110 Q20,80 20,40" fill="${hex}"/></svg>`;
+
+    // El récord es opcional: algunos navegadores bloquean el almacenamiento
+    function best(mode, value) {
+        try {
+            if (value !== undefined) localStorage.setItem('record-' + mode, value);
+            return Number(localStorage.getItem('record-' + mode)) || 0;
+        } catch (e) { return 0; }
+    }
+
+    function stopTimers() { clearInterval(tick); clearTimeout(nextTimer); }
+
+    function toggleGame() {
+        const opening = gameView.style.display !== 'block';
+        stopTimers();
+        resetSearch();
+        gameView.style.display = opening ? 'block' : 'none';
+        document.getElementById('searchBox').style.display = opening ? 'none' : 'block';
+        if (opening) document.getElementById('tableView').style.display = 'none';
+        document.getElementById('playBtn').innerText = opening ? '← Volver a la guía' : '🎯 Entrena tu ojo';
+        if (opening) showMenu();
+    }
+
+    function showMenu() {
+        stopTimers();
+        gameView.innerHTML = `
+            <h2>Entrena tu ojo</h2>
+            <p>Tienes ${LIVES} vidas. Cada ${HITS_PER_LEVEL} aciertos subes de nivel.</p>
+            <button class="mode-btn" onclick="startGame('ojo')"><b>👁️ Ojo clínico</b>Encuentra el diente del mismo tono. Desde el nivel ${MEMORY_LEVEL}, la muestra desaparece.<br>Récord: ${best('ojo')}</button>
+            <button class="mode-btn" onclick="startGame('equiv')"><b>🧠 Equivalencias</b>Pasa de VITA Classical a 3D Master o Chromascop.<br>Récord: ${best('equiv')}</button>`;
+    }
+
+    function startGame(mode) {
+        game = { mode, score: 0, hits: 0, streak: 0, lives: LIVES, last: null };
+        nextRound();
+    }
+
+    function nextRound() {
+        stopTimers();
+        const level = Math.floor(game.hits / HITS_PER_LEVEL) + 1;
+        const eye = game.mode === 'ojo';
+        const system = Math.random() < 0.5 ? 'm' : 'c';
+        const pool = data.filter(i => eye || i[system] !== '—');
+        const target = shuffle(pool.filter(i => i.v !== game.last))[0];
+        game.last = target.v;
+
+        let others;
+        if (eye) {
+            // Más nivel = tonos más parecidos, sin bajar a diferencias imperceptibles
+            const sorted = pool.filter(i => distance(i, target) >= 12)
+                               .sort((a, b) => distance(a, target) - distance(b, target));
+            const from = Math.max(0, 9 - (level - 1) * 3);
+            others = shuffle(sorted.slice(from, from + 5)).slice(0, 3);
+        } else {
+            // Varios VITA comparten equivalencia: no repetir respuestas
+            const seen = new Set([target[system]]);
+            others = shuffle(pool).filter(i => !seen.has(i[system]) && seen.add(i[system])).slice(0, 3);
+        }
+        const options = shuffle([target, ...others]);
+        const total = Math.max(4, 11 - level) * 1000;
+        const name = system === 'm' ? 'VITA 3D Master' : 'Chromascop';
+        game.round = { target, options, system, eye, level, total, left: total, done: false };
+
+        gameView.innerHTML = `
+            <div class="game-bar"><span>Nivel ${level}</span><span>⭐ ${game.score}</span><span aria-label="${game.lives} vidas">${'❤️'.repeat(game.lives)}${'🤍'.repeat(LIVES - game.lives)}</span></div>
+            <div class="timer"><div id="timerFill"></div></div>
+            <div class="stage">${eye
+                ? `<div id="sample">${tooth(target.hex)}</div>¿Cuál es el mismo tono?`
+                : `${tooth(target.hex)}¿Qué <b>${name}</b> equivale a <b>${target.v}</b>?`}</div>
+            <div class="options">${options.map((o, i) => `<button class="opt ${eye ? '' : 'text'}" onclick="answer(${i})" ${eye ? `aria-label="Opción ${i + 1}"` : ''}>${eye ? tooth(o.hex) + '<span class="lbl">&nbsp;</span>' : o[system]}</button>`).join('')}</div>
+            <div id="feedback" aria-live="polite"></div>`;
+
+        const start = Date.now();
+        tick = setInterval(() => {
+            const r = game.round, used = Date.now() - start;
+            r.left = Math.max(0, total - used);
+            document.getElementById('timerFill').style.width = (r.left / total * 100) + '%';
+            if (eye && level >= MEMORY_LEVEL && used > 1500) document.getElementById('sample').style.visibility = 'hidden';
+            if (r.left === 0) answer(-1);
+        }, 50);
+    }
+
+    function answer(index) {
+        const r = game.round;
+        if (r.done) return;
+        r.done = true;
+        stopTimers();
+        const right = r.options.indexOf(r.target), ok = index === right;
+        const buttons = gameView.querySelectorAll('.opt');
+        buttons.forEach(b => b.disabled = true);
+        buttons[right].classList.add('ok');
+        if (index >= 0 && !ok) buttons[index].classList.add('bad');
+        if (r.eye) {
+            document.getElementById('sample').style.visibility = 'visible';
+            gameView.querySelectorAll('.lbl').forEach((l, i) => l.innerText = r.options[i].v);
+        }
+        const feedback = document.getElementById('feedback');
+        const info = `<b>${r.target.v}</b> · ${r.target.desc} · 3D Master ${r.target.m} · Chromascop ${r.target.c}`;
+
+        if (ok) {
+            game.hits++;
+            game.streak++;
+            const points = 10 * r.level + Math.round(10 * r.left / r.total) + Math.min(game.streak - 1, 5) * 2;
+            game.score += points;
+            feedback.innerHTML = `✅ +${points}${game.streak > 1 ? ` · Racha x${game.streak}` : ''}<br>${info}`;
+            nextTimer = setTimeout(nextRound, 1300);
+        } else {
+            game.lives--;
+            game.streak = 0;
+            feedback.innerHTML = `${index < 0 ? '⏰ Se acabó el tiempo' : '❌ Casi'}. Era:<br>${info}<br>
+                <button class="main-btn" onclick="${game.lives ? 'nextRound()' : 'endGame()'}">${game.lives ? 'Siguiente' : 'Ver resultado'}</button>`;
+        }
+    }
+
+    function endGame() {
+        const record = game.score > best(game.mode);
+        if (record) best(game.mode, game.score);
+        gameView.innerHTML = `
+            <h2>${record ? '🏆 ¡Nuevo récord!' : 'Fin del juego'}</h2>
+            <div class="big-name">${game.score} puntos</div>
+            <p>${game.hits} aciertos · Récord: ${Math.max(game.score, best(game.mode))}</p>
+            <button class="main-btn" onclick="startGame('${game.mode}')">Jugar otra vez</button>
+            <button class="soft-btn" onclick="showMenu()">Cambiar modo</button>`;
     }
 </script>
 </body>
